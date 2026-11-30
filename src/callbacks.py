@@ -93,76 +93,6 @@ class EarlyStopping:
         return early_stop
 
 
-class ReduceLROnPlateau:
-    """
-    ReduceLROnPlateau reduces the learning rate when a monitored metric has stopped improving.
-
-    Args:
-        factor:
-            factor by which the learning rate will be reduced (new_lr = old_lr * factor)
-        patience:
-            number of epochs to wait for an improvement before reducing the learning rate
-        cooldown:
-            number of epochs to wait after reducing the learning rate before resuming normal operation
-        mode:
-            whether the monitored metric should be minimized or maximized
-        epsilon:
-            minimum improvement to consider as an actual improvement
-        min_lr:
-            minimum learning rate after reduction
-    """
-
-    def __init__(
-        self,
-        factor: float,
-        patience: int,
-        cooldown: int,
-        mode: Literal["min", "max"] = "min",
-        epsilon: float = 1e-4,
-        min_lr: float = 1e-6,
-    ) -> None:
-        assert mode in {"min", "max"}
-
-        self.mode = mode
-        self.factor = factor
-        self.patience = patience
-        self.epsilon = epsilon
-        self.min_lr = min_lr
-        self.cooldown = cooldown
-        self.reset()
-
-    def reset(self) -> None:
-        self.best_value = float("inf") if self.mode == "min" else -float("inf")
-        self.wait = 0
-        self.cooldown_counter = 0
-
-    def in_cooldown(self) -> bool:
-        return self.cooldown_counter > 0
-
-    def step(self, value: float, optimizer_dict: Dict) -> None:
-        if self.in_cooldown():
-            self.cooldown_counter -= 1
-            return
-
-        if is_improvement(value, self.best_value, self.mode, self.epsilon):
-            self.best_value = value
-            self.wait = 0
-            return
-
-        self.wait += 1
-
-        if self.wait >= self.patience:
-            for optimizer in optimizer_dict.values():
-                for group in optimizer["param_groups"]:
-                    old_lr = group["lr"]
-                    new_lr = max(old_lr * self.factor, self.min_lr)
-                    group["lr"] = new_lr
-
-            self.wait = 0
-            self.cooldown_counter = self.cooldown
-            print(f"Reducing LR in the next epoch from {old_lr:.6f} to {new_lr:.6f}")
-
-
 class TrainingCallback:
     """
     TrainingCallback is a class that orchestrate the provided callbacks.
@@ -172,20 +102,16 @@ class TrainingCallback:
             `TrainCheckpoint` instance for saving model checkpoints
         early_stop:
             `EarlyStopping` instance for early stopping
-        lr_scheduler:
-            `ReduceLROnPlateau` instance for learning rate scheduling
     """
 
     def __init__(
         self,
         checkpoint: Optional[TrainCheckpoint] = None,
         early_stop: Optional[EarlyStopping] = None,
-        lr_scheduler: Optional[ReduceLROnPlateau] = None,
     ) -> None:
         self.stop_training = False
         self.checkpoint = checkpoint
         self.early_stop = early_stop
-        self.lr_scheduler = lr_scheduler
 
     def reset(self) -> None:
         self.stop_training = False
@@ -193,8 +119,6 @@ class TrainingCallback:
             self.checkpoint.reset()
         if self.early_stop:
             self.early_stop.reset()
-        if self.lr_scheduler:
-            self.lr_scheduler.reset()
 
     def is_training_stopped(self) -> bool:
         return self.stop_training
@@ -224,17 +148,8 @@ class TrainingCallback:
             # save checkpoint
             self.checkpoint.step(monitor_value, checkpoint_dict)
 
-        # lr scheduler
-        if self.lr_scheduler and optimizer_dict:
-            self.lr_scheduler.step(monitor_value, optimizer_dict)
-
         # early stopping
         if self.early_stop:
-            # check if scheduler is in cooldown
-            if self.lr_scheduler:
-                if self.lr_scheduler.in_cooldown():
-                    # skip early stopping check
-                    return False
             # step
             stop_training = self.early_stop.step(monitor_value)
             self.stop_training = stop_training

@@ -6,6 +6,7 @@ import torch.nn.functional as F
 from torchvision.models import resnet50, ResNet50_Weights
 
 from src.modules.adapter import adapt_first_conv
+from src.modules.fuse_head import LocalizationHead, DamageHead
 
 
 class ASPP(nn.Module):
@@ -13,7 +14,7 @@ class ASPP(nn.Module):
         self,
         in_channels,
         out_channels=256,
-        rates=[1, 6, 12, 18],
+        rates=[6, 12, 18],
     ):
         super().__init__()
 
@@ -65,7 +66,7 @@ class ASPP(nn.Module):
         )
 
     def forward(self, x):
-        h, w = x.size(2), x.size(3)
+        H, W = x.size(2), x.size(3)
 
         result = []
 
@@ -76,7 +77,10 @@ class ASPP(nn.Module):
         # pool and interpolate
         image_feat = self.image_pool(x)
         image_feat = F.interpolate(
-            image_feat, size=(h, w), mode="bilinear", align_corners=True
+            image_feat,
+            size=(H, W),
+            mode="bilinear",
+            align_corners=True,
         )
         result.append(image_feat)
 
@@ -121,7 +125,10 @@ class DeepLabDecoder(nn.Module):
         # project low-level features and upsample high-level features
         low = self.low_proj(low_feat)
         high = F.interpolate(
-            high_feat, size=low.size()[2:], mode="bilinear", align_corners=True
+            high_feat,
+            size=low.size()[2:],
+            mode="bilinear",
+            align_corners=True,
         )
 
         # fuse low and high features
@@ -132,10 +139,13 @@ class DeepLabDecoder(nn.Module):
 
 
 class DeepLabV3Plus(nn.Module):
-    def __init__(self, num_classes=5, in_channels=3):
+    def __init__(self, in_channels=3):
         super().__init__()
 
-        resnet = resnet50(weights=ResNet50_Weights.DEFAULT)
+        resnet = resnet50(
+            weights=None,  # ResNet50_Weights.DEFAULT later
+            replace_stride_with_dilation=[False, False, True],
+        )
         resnet.conv1 = adapt_first_conv(resnet.conv1, in_channels)
 
         self.layer0 = nn.Sequential(
@@ -156,11 +166,7 @@ class DeepLabV3Plus(nn.Module):
             low_channels=256, out_channels=48, final_channels=256
         )
 
-        self.final_conv = nn.Conv2d(256, num_classes, kernel_size=1)
-
     def forward(self, x):
-        input_size = x.size()[2:]
-
         x0 = self.layer0(x)
         x1 = self.layer1(x0)
         x2 = self.layer2(x1)
@@ -169,18 +175,29 @@ class DeepLabV3Plus(nn.Module):
 
         aspp_out = self.aspp(x4)
 
-        decoder_out = self.decoder(x1, aspp_out)
+        return self.decoder(x1, aspp_out)
 
-        output = self.final_conv(decoder_out)
-        output = F.interpolate(
-            output, size=input_size, mode="bilinear", align_corners=False
-        )
 
-        return output
+@torch.inference_mode()
+def test_given_size(B, H, W):
+    model = DeepLabV3Plus()
+
+    local_head = LocalizationHead(feat_module=model).eval()
+    damage_head = DamageHead(feat_module=model, num_classes=5).eval()
+
+    pre_x = torch.randn(B, 3, H, W)
+    post_x = torch.randn(B, 3, H, W)
+
+    local_y = local_head(pre_x)
+    damage_y = damage_head(torch.cat([pre_x, post_x], dim=1))
+
+    print("local head out shape:", local_y.shape)
+    print("damage head out shape:", damage_y.shape)
 
 
 if __name__ == "__main__":
-    model = DeepLabV3Plus(num_classes=5, in_channels=6)
-    x = torch.randn(2, 6, 512, 512)
-    y = model(x)
-    print("Output:", y.shape)
+    print("full size test:")
+    test_given_size(B=2, H=1024, W=1024)
+
+    print("quartile size test:")
+    test_given_size(B=2, H=512, W=512)

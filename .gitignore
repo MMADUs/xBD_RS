@@ -4,3 +4,4 @@
 output
 __pycache__
 train_images_labels_targets.tar
+*.egg-info/

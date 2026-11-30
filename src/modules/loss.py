@@ -10,11 +10,11 @@ class DiceLoss(nn.Module):
     Multiclass Dice Loss averaged over classes (macro).
 
     Args:
-        num_classes: 
+        num_classes:
             number of classes in the segmentation task
-        smooth: 
+        smooth:
             smoothing factor to avoid division by zero
-        ignore_index: 
+        ignore_index:
             class index to ignore in the loss computation
     """
 
@@ -38,17 +38,16 @@ class DiceLoss(nn.Module):
             targets:
                 (B, H, W) integer class labels
         """
-        probs = F.softmax(logits, dim=1)  # (B, C, H, W)
+        valid = targets != self.ignore_index
+        safe_targets = targets.masked_fill(~valid, 0)
 
-        # one-hot encode targets -> (B, C, H, W)
-        targets_oh = F.one_hot(targets.clamp(min=0), self.num_classes)  # (B, H, W, C)
-        targets_oh = targets_oh.permute(0, 3, 1, 2).float()  # (B, C, H, W)
+        probs = F.softmax(logits, dim=1, dtype=torch.float32)
+        targets_oh = F.one_hot(safe_targets, self.num_classes)
+        targets_oh = targets_oh.permute(0, 3, 1, 2).float()
 
-        # optionally mask out ignore_index pixels
-        if self.ignore_index >= 0:
-            mask = (targets != self.ignore_index).unsqueeze(1).float()  # (B, 1, H, W)
-            probs = probs * mask
-            targets_oh = targets_oh * mask
+        mask = valid.unsqueeze(1)
+        probs = probs * mask
+        targets_oh = targets_oh * mask
 
         # flatten spatial dims
         probs_flat = probs.view(probs.shape[0], self.num_classes, -1)  # (B, C, N)
@@ -59,7 +58,10 @@ class DiceLoss(nn.Module):
 
         dice_per_class = (2.0 * intersection + self.smooth) / (union + self.smooth)
 
-        return 1.0 - dice_per_class.mean()
+        valid_images = valid.flatten(1).any(dim=1)
+        loss_per_image = 1.0 - dice_per_class.mean(dim=1)
+
+        return (loss_per_image * valid_images).sum() / valid_images.sum().clamp_min(1)
 
 
 class SegmentationLoss(nn.Module):
@@ -67,15 +69,15 @@ class SegmentationLoss(nn.Module):
     The multiclass semantic segmentation loss consist of a combined Cross Entropy + Macro Dice loss
 
     Args:
-        num_classes: 
+        num_classes:
             number of classes in the segmentation task
-        ce_weight: 
+        ce_weight:
             weight for the cross-entropy loss
-        dice_weight: 
+        dice_weight:
             weight for the Dice loss
-        label_smoothing: 
+        label_smoothing:
             label smoothing factor
-        ignore_index: 
+        ignore_index:
             class index to ignore in the loss computation
     """
 
@@ -104,6 +106,11 @@ class SegmentationLoss(nn.Module):
         self.dice = DiceLoss(num_classes=num_classes, ignore_index=ignore_index)
 
     def forward(self, logits, targets):
+        # At the start of SegmentationLoss.forward()
+        if not (targets != self.ignore_index).any():
+            zero = logits.sum(dtype=torch.float32) * 0.0
+            return zero, zero, zero
+
         ce_loss = F.cross_entropy(
             logits,
             targets,
@@ -116,3 +123,22 @@ class SegmentationLoss(nn.Module):
         total_loss = self.ce_weight * ce_loss + self.dice_weight * dice_loss
 
         return total_loss, ce_loss, dice_loss
+
+
+# use this function or:
+# # Create once, before the Stage 1 training loop
+# criterion = nn.BCEWithLogitsLoss()
+# Inside the loop
+# logits = model(pre_images)                          # [B, 1, H, W]
+# loss = criterion(logits.squeeze(1), building_masks.float())  # [B, H, W]
+def localization_loss(logits, targets, ignore_index=-1):
+    valid = targets != ignore_index
+    safe_targets = targets.masked_fill(~valid, 0).float()
+
+    pixel_loss = F.binary_cross_entropy_with_logits(
+        logits.squeeze(1),
+        safe_targets,
+        reduction="none",
+    )
+
+    return (pixel_loss * valid).sum() / valid.sum().clamp_min(1)
