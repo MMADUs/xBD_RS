@@ -1,18 +1,52 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
+"""
+SegFormer feature extraction for two-stage building damage segmentation.
+
+The module builds a MiT-B2 encoder and lightweight decoder from local
+configuration or optional locally cached pretrained weights.
+"""
+
 import torch
 import torch.nn as nn
-from transformers import SegformerForSemanticSegmentation
+from transformers import SegformerConfig, SegformerForSemanticSegmentation
 
 from src.modules.fuse_head import LocalizationHead, DamageHead
 
 
 class SegFormer(nn.Module):
-    def __init__(self, checkpoint="nvidia/mit-b2"):
-        super().__init__()
-        self.model = SegformerForSemanticSegmentation.from_pretrained(checkpoint)
+    """
+    MiT-B2 feature extractor for the two-stage segmentation heads.
 
-        self.out_channels = self.model.decode_head.classifier.in_channels
+    Random initialization is the offline default. Set ``pretrained=True`` and
+    provide a local checkpoint directory to load cached weights without network
+    access.
+    """
+
+    def __init__(
+        self,
+        pretrained=False,
+        checkpoint="nvidia/mit-b2",
+        local_files_only=True,
+    ):
+        super().__init__()
+
+        if pretrained:
+            self.model = SegformerForSemanticSegmentation.from_pretrained(
+                checkpoint,
+                local_files_only=local_files_only,
+            )
+        else:
+            config = SegformerConfig(
+                depths=[3, 4, 6, 3],
+                hidden_sizes=[64, 128, 320, 512],
+                decoder_hidden_size=768,
+                num_attention_heads=[1, 2, 5, 8],
+                sr_ratios=[8, 4, 2, 1],
+            )
+            self.model = SegformerForSemanticSegmentation(config)
+
+        self.out_channels = self.model.config.decoder_hidden_size
         self.model.decode_head.classifier = nn.Identity()
 
     def forward(self, x):
@@ -21,7 +55,7 @@ class SegFormer(nn.Module):
 
 @torch.inference_mode()
 def test_given_size(B, H, W):
-    model = SegFormer()
+    model = SegFormer(pretrained=False)
 
     local_head = LocalizationHead(feat_module=model).eval()
     damage_head = DamageHead(feat_module=model, num_classes=5).eval()

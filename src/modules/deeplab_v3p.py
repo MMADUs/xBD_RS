@@ -1,5 +1,12 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
+"""
+DeepLabV3+ feature extractor for two-stage building damage segmentation.
+
+The module combines a ResNet50 encoder, atrous spatial pyramid pooling, and a
+decoder that produces features for the localization and damage heads.
+"""
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F

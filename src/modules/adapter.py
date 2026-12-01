@@ -1,5 +1,12 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
+"""
+Input-layer adapters for segmentation backbones.
+
+The helpers preserve compatible pretrained convolution weights when changing
+an RGB backbone to accept paired pre-disaster and post-disaster images.
+"""
+
 import torch
 import torch.nn as nn
 

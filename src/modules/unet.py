@@ -1,10 +1,18 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
+"""
+U-Net feature extraction for two-stage building damage segmentation.
+
+The architecture uses a ResNet50 encoder with skip-connected decoding and
+exposes its final decoder features to the localization and damage heads.
+"""
+
 import torch
 import torch.nn as nn
 import torchvision.models as models
 
 from src.modules.adapter import adapt_first_conv
+from src.modules.fuse_head import DamageHead, LocalizationHead
 
 
 class DecoderBlock(nn.Module):
@@ -48,18 +56,21 @@ class DecoderBlock(nn.Module):
 
 
 class UNet(nn.Module):
-    def __init__(self, num_classes, in_channels=3):
+    def __init__(self, num_classes, in_channels=3, pretrained=False):
         super().__init__()
 
-        resnet = models.resnet50(weights=models.ResNet50_Weights.DEFAULT)
+        weights = models.ResNet50_Weights.DEFAULT if pretrained else None
+        resnet = models.resnet50(weights=weights)
         resnet.conv1 = adapt_first_conv(resnet.conv1, in_channels)
+
+        self.out_channels = 64
 
         self.layer0 = nn.Sequential(
             resnet.conv1,
             resnet.bn1,
             resnet.relu,
-            resnet.maxpool,
         )
+        self.maxpool = resnet.maxpool
 
         self.layer1 = resnet.layer1
         self.layer2 = resnet.layer2
@@ -91,10 +102,10 @@ class UNet(nn.Module):
 
         self.segmentation_head = nn.Conv2d(64, num_classes, kernel_size=1)
 
-    def forward(self, x):
+    def forward_features(self, x):
         # encoder
         x0 = self.layer0(x)
-        x1 = self.layer1(x0)
+        x1 = self.layer1(self.maxpool(x0))
         x2 = self.layer2(x1)
         x3 = self.layer3(x2)
         x4 = self.layer4(x3)
@@ -105,14 +116,33 @@ class UNet(nn.Module):
         d2 = self.decoder2(d3, x1)
         d1 = self.decoder1(d2, x0)
 
-        out = self.final_up(d1)
-        out = self.segmentation_head(out)
+        return self.final_up(d1)
 
-        return out
+    def forward(self, x):
+        out = self.forward_features(x)
+
+        return self.segmentation_head(out)
+
+
+@torch.inference_mode()
+def test_given_size(B, H, W):
+    model = UNet(num_classes=5, in_channels=3, pretrained=False)
+    local_head = LocalizationHead(feat_module=model).eval()
+    damage_head = DamageHead(feat_module=model, num_classes=5).eval()
+
+    pre_x = torch.randn(B, 3, H, W)
+    post_x = torch.randn(B, 3, H, W)
+
+    local_y = local_head(pre_x)
+    damage_y = damage_head(torch.cat([pre_x, post_x], dim=1))
+
+    print("local head out shape:", local_y.shape)
+    print("damage head out shape:", damage_y.shape)
 
 
 if __name__ == "__main__":
-    model = UNet(num_classes=5, in_channels=6)
-    x = torch.randn(2, 6, 512, 512)
-    y = model(x)
-    print("Output shape:", y.shape)  # expect (2, 5, 512, 512)
+    print("full size test:")
+    test_given_size(B=2, H=1024, W=1024)
+
+    print("quartile size test:")
+    test_given_size(B=2, H=512, W=512)
