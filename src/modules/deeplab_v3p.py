@@ -146,13 +146,14 @@ class DeepLabDecoder(nn.Module):
 
 
 class DeepLabV3Plus(nn.Module):
-    def __init__(self, in_channels=3):
+    def __init__(self, in_channels=3, pretrained=False):
         super().__init__()
 
         self.out_channels = 256
+        weights = ResNet50_Weights.DEFAULT if pretrained else None
 
         resnet = resnet50(
-            weights=None,  # ResNet50_Weights.DEFAULT later
+            weights=weights,
             replace_stride_with_dilation=[False, False, True],
         )
         resnet.conv1 = adapt_first_conv(resnet.conv1, in_channels)
@@ -191,7 +192,7 @@ class DeepLabV3Plus(nn.Module):
 
 @torch.inference_mode()
 def test_given_size(B, H, W):
-    model = DeepLabV3Plus()
+    model = DeepLabV3Plus(pretrained=False)
 
     local_head = LocalizationHead(feat_module=model).eval()
     damage_head = DamageHead(feat_module=model, num_classes=5).eval()
