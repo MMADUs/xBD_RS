@@ -188,7 +188,7 @@ def _build_feature_model(config):
     raise ValueError(f"Unsupported model: {model_name}")
 
 
-def _build_loaders(config):
+def _build_loaders(config, target_mode):
     image_size = config["image_size"]
     patch_division = image_size == XBDDataset.PATCH_SIZE
     train_transform, val_transform = get_transforms(image_size, image_size)
@@ -196,14 +196,18 @@ def _build_loaders(config):
     train_dataset = XBDDataset(
         root=config["train_dir"],
         input_mode=config["input_mode"],
+        target_mode=target_mode,
         patch_division=patch_division,
         transform=train_transform,
+        ignore_index=config["ignore_index"],
     )
     val_dataset = XBDDataset(
         root=config["val_dir"],
         input_mode=config["input_mode"],
+        target_mode=target_mode,
         patch_division=patch_division,
         transform=val_transform,
+        ignore_index=config["ignore_index"],
     )
 
     num_workers = config["num_workers"]
@@ -290,13 +294,15 @@ def main(argv=None):
         f"device={config['device']}"
     )
 
-    train_loader, val_loader = _build_loaders(config)
     checkpoint_path = config.get("localization_checkpoint")
 
     if config["stage"] in {"all", "localization"}:
+        train_loader, val_loader = _build_loaders(config, "localization")
         checkpoint_path = _run_localization(config, train_loader, val_loader)
 
     if config["stage"] in {"all", "fine_tuning"}:
+        train_loader, val_loader = _build_loaders(config, "damage")
+
         if checkpoint_path is None:
             checkpoint_path = _localization_checkpoint_path(config)
 

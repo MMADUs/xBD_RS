@@ -25,9 +25,9 @@ class LocalizationPretrainer:
     """
     Train a localization head on pre-disaster images and building masks.
 
-    Paired six-channel input is accepted for compatibility with the current
-    dataset and reduced to its first three pre-disaster channels. Multiclass
-    damage masks are collapsed to background/building targets internally.
+    The standard loader supplies a pre-disaster RGB image and a binary
+    footprint mask. Paired images and multiclass masks are still normalized
+    to that contract for compatibility with custom loaders.
 
     Args:
         model:

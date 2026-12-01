@@ -26,8 +26,26 @@ PATCH_COORDS = [
 
 
 class XBDDataset(Dataset):
-    """
-    Torch dataset for xBD dataset in patches.
+    """Load xBD images and stage-specific segmentation targets.
+
+    Localization samples contain a pre-disaster image and a binary mask made
+    from every pre-disaster building footprint. Damage samples contain either
+    a post-disaster image or a pre/post image pair and a five-class mask made
+    from the post-disaster annotations.
+
+    Args:
+        root:
+            dataset split directory containing ``images`` and ``labels``
+        input_mode:
+            use only the post-disaster image or concatenate pre/post images
+        target_mode:
+            build binary localization targets or multiclass damage targets
+        patch_division:
+            split each 1024 x 1024 sample into four 512 x 512 patches
+        transform:
+            Albumentations transform applied to images and masks
+        ignore_index:
+            target value assigned to buildings with unknown damage subtypes
     """
 
     NUM_CLASSES = 5  # 0 = background, 1-4 = damage levels
@@ -39,17 +57,27 @@ class XBDDataset(Dataset):
         self,
         root: str,
         input_mode: str = "post",
+        target_mode: str = "damage",
         patch_division=False,
         transform=None,
+        ignore_index: int = -1,
     ):
         self.root = root
         self.transform = transform
         self.patch_division = patch_division
         self.input_mode = input_mode
+        self.target_mode = target_mode
+        self.ignore_index = ignore_index
 
         if self.input_mode not in {"post", "pre_post"}:
             raise ValueError(
                 f"input_mode must be 'post' or 'pre_post', got {input_mode!r}"
+            )
+
+        if self.target_mode not in {"localization", "damage"}:
+            raise ValueError(
+                "target_mode must be 'localization' or 'damage', "
+                f"got {target_mode!r}"
             )
 
         img_dir = os.path.join(root, "images")
@@ -70,25 +98,35 @@ class XBDDataset(Dataset):
 
             stem = os.path.splitext(filename)[0]
             post_path = os.path.join(img_dir, filename)
-            pre_path = None
-            label_path = os.path.join(label_dir, stem + ".json")
+            post_label_path = os.path.join(label_dir, stem + ".json")
+            pre_filename = filename.replace("_post_disaster", "_pre_disaster")
+            pre_stem = os.path.splitext(pre_filename)[0]
+            pre_path = os.path.join(img_dir, pre_filename)
+            pre_label_path = os.path.join(label_dir, pre_stem + ".json")
 
-            # skip images without labels
-            if not os.path.isfile(label_path):
+            if self.target_mode == "damage" and not os.path.isfile(
+                post_label_path
+            ):
                 continue
 
-            if self.input_mode == "pre_post":
-                pre_filename = filename.replace("_post_disaster", "_pre_disaster")
-                pre_path = os.path.join(img_dir, pre_filename)
+            needs_pre_image = (
+                self.target_mode == "localization"
+                or self.input_mode == "pre_post"
+            )
+            if needs_pre_image and not os.path.isfile(pre_path):
+                continue
 
-                if not os.path.isfile(pre_path):
-                    continue
+            if self.target_mode == "localization" and not os.path.isfile(
+                pre_label_path
+            ):
+                continue
 
             self.samples.append(
                 {
                     "post_path": post_path,
                     "pre_path": pre_path,
-                    "label_path": label_path,
+                    "post_label_path": post_label_path,
+                    "pre_label_path": pre_label_path,
                 }
             )
 
@@ -113,28 +151,33 @@ class XBDDataset(Dataset):
         sample_idx, patch_idx = self._index[idx]
         sample = self.samples[sample_idx]
 
-        post_image = self._load_image(sample["post_path"])
-        pre_image = (
-            self._load_image(sample["pre_path"])
-            if self.input_mode == "pre_post"
-            else None
-        )
-        mask = self._load_mask(sample["label_path"])
+        if self.target_mode == "localization":
+            image = self._load_image(sample["pre_path"])
+            pre_image = None
+            mask = self._load_localization_mask(sample["pre_label_path"])
+        else:
+            image = self._load_image(sample["post_path"])
+            pre_image = (
+                self._load_image(sample["pre_path"])
+                if self.input_mode == "pre_post"
+                else None
+            )
+            mask = self._load_damage_mask(sample["post_label_path"])
 
         if self.patch_division:
             row_0, row_1, col_0, col_1 = PATCH_COORDS[patch_idx]
 
-            post_image = post_image[row_0:row_1, col_0:col_1]
+            image = image[row_0:row_1, col_0:col_1]
 
             if pre_image is not None:
                 pre_image = pre_image[row_0:row_1, col_0:col_1]
-                
+
             mask = mask[row_0:row_1, col_0:col_1]
 
         if self.transform:
             if pre_image is not None:
                 augmented = self.transform(
-                    image=post_image,
+                    image=image,
                     pre_image=pre_image,
                     mask=mask,
                 )
@@ -144,14 +187,12 @@ class XBDDataset(Dataset):
                     dim=0,
                 )
             else:
-                augmented = self.transform(image=post_image, mask=mask)
+                augmented = self.transform(image=image, mask=mask)
                 image = augmented["image"]
 
             mask = augmented["mask"]
         elif pre_image is not None:
-            image = np.concatenate([pre_image, post_image], axis=2)
-        else:
-            image = post_image
+            image = np.concatenate([pre_image, image], axis=2)
 
         return image, mask
 
@@ -162,30 +203,58 @@ class XBDDataset(Dataset):
         img = cv2.imread(path, cv2.IMREAD_COLOR)
         return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
-    def _load_mask(self, path: str) -> np.ndarray:
-        """
-        Build a multi-class segmentation mask from an xBD label JSON
-        """
-        with open(path, "r") as f:
+    def _load_features(self, path: str) -> list[dict]:
+        """Load polygon features from an xBD label file."""
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
 
-        mask = np.zeros((self.IMAGE_SIZE, self.IMAGE_SIZE), dtype=np.uint8)
+        return data["features"]["xy"]
 
-        for feat in data["features"]["xy"]:
-            subtype = feat["properties"].get("subtype", "")
+    def _fill_geometry(self, mask, geometry, value):
+        """Rasterize a Polygon or MultiPolygon into a target mask."""
+        if geometry.is_empty:
+            return
+
+        polygons = (
+            geometry.geoms
+            if geometry.geom_type == "MultiPolygon"
+            else (geometry,)
+        )
+
+        for polygon in polygons:
+            if polygon.is_empty or polygon.geom_type != "Polygon":
+                continue
+
+            exterior = np.asarray(polygon.exterior.coords, dtype=np.int32)
+            cv2.fillPoly(mask, [exterior.reshape(-1, 1, 2)], value)
+
+            for interior in polygon.interiors:
+                hole = np.asarray(interior.coords, dtype=np.int32)
+                cv2.fillPoly(mask, [hole.reshape(-1, 1, 2)], 0)
+
+    def _load_localization_mask(self, path: str) -> np.ndarray:
+        """Build a binary mask from every pre-disaster building footprint."""
+        mask = np.zeros((self.IMAGE_SIZE, self.IMAGE_SIZE), dtype=np.int32)
+
+        for feature in self._load_features(path):
+            geometry = wkt.loads(feature["wkt"])
+            self._fill_geometry(mask, geometry, 1)
+
+        return mask
+
+    def _load_damage_mask(self, path: str) -> np.ndarray:
+        """Build a damage mask from post-disaster building annotations."""
+        mask = np.zeros((self.IMAGE_SIZE, self.IMAGE_SIZE), dtype=np.int32)
+
+        for feature in self._load_features(path):
+            subtype = feature.get("properties", {}).get("subtype", "")
             class_id = DAMAGE_MAP.get(subtype)
+            target_value = (
+                class_id if class_id is not None else self.ignore_index
+            )
 
-            # skip unknown subtypes
-            if class_id is None:
-                continue
-
-            polygon = wkt.loads(feat["wkt"])
-
-            if polygon.is_empty:
-                continue
-
-            coords = np.array(list(polygon.exterior.coords), dtype=np.int32)
-            cv2.fillPoly(mask, [coords.reshape(-1, 1, 2)], class_id)
+            geometry = wkt.loads(feature["wkt"])
+            self._fill_geometry(mask, geometry, target_value)
 
         return mask
 
