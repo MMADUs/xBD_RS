@@ -149,6 +149,8 @@ class DeepLabV3Plus(nn.Module):
     def __init__(self, in_channels=3):
         super().__init__()
 
+        self.out_channels = 256
+
         resnet = resnet50(
             weights=None,  # ResNet50_Weights.DEFAULT later
             replace_stride_with_dilation=[False, False, True],
@@ -167,10 +169,12 @@ class DeepLabV3Plus(nn.Module):
         self.layer3 = resnet.layer3
         self.layer4 = resnet.layer4
 
-        self.aspp = ASPP(in_channels=2048, out_channels=256)
+        self.aspp = ASPP(in_channels=2048, out_channels=self.out_channels)
 
         self.decoder = DeepLabDecoder(
-            low_channels=256, out_channels=48, final_channels=256
+            low_channels=256,
+            out_channels=48,
+            final_channels=self.out_channels,
         )
 
     def forward(self, x):

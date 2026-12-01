@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn as nn
 from torch.utils.data import DataLoader
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +24,59 @@ def set_random_seed(seed: int):
     torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
+
+
+def freeze_backbone(model: nn.Module):
+    """
+    Freeze common ResNet-style encoder layers for warmup training.
+    """
+    frozen_params = 0
+
+    # name for resnet encoder layer
+    for name in ("layer0", "layer1", "layer2", "layer3", "layer4"):
+        layer = getattr(model, name, None)
+
+        if layer is None:
+            continue
+
+        # freeze param by disabling grad
+        for param in layer.parameters():
+            param.requires_grad = False
+            frozen_params += param.numel()
+
+    print(f"[freeze] Backbone frozen ({frozen_params:,} parameters).")
+
+
+def unfreeze_all(model: nn.Module, new_lr: float, optimizer):
+    """
+    Unfreeze every parameter and add them to the optimizer.
+    """
+    # check existing optimizer params to avoid duplicates
+    existing_ids = {id(p) for group in optimizer.param_groups for p in group["params"]}
+
+    # gather new params that are not already in the optimizer
+    new_params = []
+    for param in model.parameters():
+        param.requires_grad = True
+        
+        if id(param) not in existing_ids:
+            new_params.append(param)
+
+    # add new param group with the specified learning rate
+    if new_params:
+        optimizer.add_param_group({"params": new_params, "lr": new_lr})
+
+    print(f"[unfreeze] All layers unfrozen. New LR for new params: {new_lr}")
+
+
+def get_amp_dtype(device):
+    """
+    Choose an autocast dtype that works across CPU and different CUDA GPUs.
+    """
+    if device.type == "cuda" and not torch.cuda.is_bf16_supported():
+        return torch.float16
+
+    return torch.bfloat16
 
 
 class DeviceDataLoader:
