@@ -91,7 +91,7 @@ class FineTuningTrainer:
             enabled=self.device.type == "cuda" and self.amp_dtype == torch.float16,
         )
 
-        stage_dir = Path(config["output_dir"]) / model_name / "fine_tuning"
+        stage_dir = Path(config["output_dir"]) / model_name / "multiclass"
         stage_dir.mkdir(parents=True, exist_ok=True)
         checkpoint_path = stage_dir / (config["ckpt_basename"] + config["ckpt_format"])
 
@@ -102,10 +102,10 @@ class FineTuningTrainer:
                 mode="max",
             ),
         )
-        self.history_path = stage_dir / f"{model_name}_fine_tuning_history.pkl"
+        self.history_path = stage_dir / f"{model_name}_multiclass_history.pkl"
         self.history = []
 
-    def load_localization_checkpoint(self, checkpoint_path):
+    def load_localization_checkpoint(self, checkpoint_path, prefix="feat_module."):
         """
         Load Stage 1 feature weights into the Siamese feature module.
         """
@@ -119,9 +119,7 @@ class FineTuningTrainer:
             map_location="cpu",
             weights_only=True,
         )
-
         state_dict = checkpoint.get("model", checkpoint)
-        prefix = "feat_module."
         feature_state = {
             key.removeprefix(prefix): value
             for key, value in state_dict.items()
@@ -294,9 +292,6 @@ class FineTuningTrainer:
         return averaged_losses, metrics
 
     def train(self):
-        """
-        Run damage fine-tuning and return epoch history.
-        """
         print("Starting damage segmentation fine-tuning...\n")
 
         start_time = time.time()

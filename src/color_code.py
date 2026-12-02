@@ -1,10 +1,11 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
-"""Color palettes and visualization conversion for xBD damage masks."""
+"""
+Color palettes and visualization conversion for xBD damage masks.
+"""
 
 import numpy as np
 import torch
-
 
 DAMAGE_CLASS_NAMES = {
     0: "background",
@@ -28,7 +29,7 @@ _RGB_PALETTE = np.asarray(
 )
 
 
-def _to_numpy_mask(damage_mask):
+def _to_np_mask(damage_mask):
     if isinstance(damage_mask, torch.Tensor):
         if (
             damage_mask.dtype == torch.bool
@@ -49,7 +50,8 @@ def _to_numpy_mask(damage_mask):
 
 
 def color_code_damage_mask(damage_mask, transparent_background=False):
-    """Convert integer damage masks into RGB or RGBA visualizations.
+    """
+    Convert integer damage masks into RGB or RGBA visualizations.
 
     Args:
         damage_mask:
@@ -61,7 +63,7 @@ def color_code_damage_mask(damage_mask, transparent_background=False):
         NumPy ``uint8`` image shaped ``[H, W, C]`` or ``[B, H, W, C]``,
         where ``C`` is 3 for RGB and 4 for RGBA.
     """
-    damage_mask = _to_numpy_mask(damage_mask)
+    damage_mask = _to_np_mask(damage_mask)
 
     if damage_mask.ndim not in {2, 3}:
         raise ValueError(
@@ -76,6 +78,7 @@ def color_code_damage_mask(damage_mask, transparent_background=False):
 
     if invalid.any():
         invalid_ids = np.unique(damage_mask[invalid]).tolist()
+
         raise ValueError(
             "damage_mask contains unsupported class IDs: "
             f"{invalid_ids}. Expected classes 0-4."

@@ -1,12 +1,15 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
-"""Compact confusion-matrix metrics used during model training."""
+"""
+On-the-fly confusion-matrix metrics used during model training.
+"""
 
 import torch
 
 
 def update_confusion_matrix(confmat, preds, labels, num_classes, ignore_index=-1):
-    """Accumulate predictions into a rows-as-labels confusion matrix.
+    """
+    Accumulate predictions into a rows-as-labels confusion matrix on-the-fly.
 
     Args:
         confmat:
@@ -94,7 +97,8 @@ def _damage_miou(iou, present, damage_class_ids):
 
 
 def compute_localization_metrics(confmat):
-    """Compute building F1 and IoU for binary localization.
+    """
+    Compute building F1 and IoU for binary localization.
 
     Args:
         confmat:
@@ -115,7 +119,8 @@ def compute_localization_metrics(confmat):
 
 
 def compute_segmentation_metrics(confmat, damage_class_ids=(1, 2, 3, 4)):
-    """Compute compact metrics for multiclass damage segmentation.
+    """
+    Compute compact metrics for multiclass damage segmentation.
 
     Args:
         confmat:
@@ -128,15 +133,10 @@ def compute_segmentation_metrics(confmat, damage_class_ids=(1, 2, 3, 4)):
 
     confmat = confmat.float()
     iou, f1, present = _per_class_scores(confmat)
-    
+
     return {
         "f1": _mean_present(f1, present),
         "miou": _mean_present(iou, present),
         "building_iou": _building_iou(confmat),
         "damage_miou": _damage_miou(iou, present, damage_class_ids),
     }
-
-
-def compute_training_metrics(confmat, damage_class_ids=(1, 2, 3, 4)):
-    """Backward-compatible alias for damage-segmentation metrics."""
-    return compute_segmentation_metrics(confmat, damage_class_ids)

@@ -148,8 +148,8 @@ class DeepLabDecoder(nn.Module):
 class DeepLabV3Plus(nn.Module):
     def __init__(self, in_channels=3, pretrained=False):
         super().__init__()
-
         self.out_channels = 256
+
         weights = ResNet50_Weights.DEFAULT if pretrained else None
 
         resnet = resnet50(

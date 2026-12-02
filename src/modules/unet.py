@@ -17,9 +17,9 @@ from src.modules.proj_head import DamageHead, LocalizationHead
 
 class DecoderBlock(nn.Module):
     def __init__(
-        self, 
-        in_channels, 
-        skip_channels, 
+        self,
+        in_channels,
+        skip_channels,
         out_channels,
     ):
         super().__init__()
@@ -56,7 +56,7 @@ class DecoderBlock(nn.Module):
 
 
 class UNet(nn.Module):
-    def __init__(self, num_classes, in_channels=3, pretrained=False):
+    def __init__(self, in_channels=3, pretrained=False):
         super().__init__()
 
         weights = models.ResNet50_Weights.DEFAULT if pretrained else None
@@ -100,9 +100,7 @@ class UNet(nn.Module):
 
         self.final_up = nn.Upsample(scale_factor=2, mode="bilinear", align_corners=True)
 
-        self.segmentation_head = nn.Conv2d(64, num_classes, kernel_size=1)
-
-    def forward_features(self, x):
+    def forward(self, x):
         # encoder
         x0 = self.layer0(x)
         x1 = self.layer1(self.maxpool(x0))
@@ -117,11 +115,6 @@ class UNet(nn.Module):
         d1 = self.decoder1(d2, x0)
 
         return self.final_up(d1)
-
-    def forward(self, x):
-        out = self.forward_features(x)
-
-        return self.segmentation_head(out)
 
 
 @torch.inference_mode()

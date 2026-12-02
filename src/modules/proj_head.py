@@ -18,16 +18,10 @@ class LocalizationHead(nn.Module):
         self.feat_module = feat_module
         self.head = nn.Conv2d(feat_module.out_channels, 1, kernel_size=1)
 
-    def _extract_features(self, image):
-        if hasattr(self.feat_module, "forward_features"):
-            return self.feat_module.forward_features(image)
-
-        return self.feat_module(image)
-
     def forward(self, pre):
         H, W = pre.size(2), pre.size(3)
 
-        logits = self.head(self._extract_features(pre))
+        logits = self.head(self.feat_module(pre))
 
         return F.interpolate(
             logits,
@@ -47,12 +41,6 @@ class DamageHead(nn.Module):
             kernel_size=1,
         )
 
-    def _extract_features(self, image):
-        if hasattr(self.feat_module, "forward_features"):
-            return self.feat_module.forward_features(image)
-
-        return self.feat_module(image)
-
     def forward(self, x):
         if x.shape[1] != 6:
             raise ValueError(
@@ -64,8 +52,8 @@ class DamageHead(nn.Module):
 
         H, W = pre.size(2), pre.size(3)
 
-        pre_feat = self._extract_features(pre)
-        post_feat = self._extract_features(post)
+        pre_feat = self.feat_module(pre)
+        post_feat = self.feat_module(post)
 
         logits = self.head(torch.cat([pre_feat, post_feat], dim=1))
 

@@ -1,6 +1,8 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
-"""Command-line entry point for two-stage xBD model training."""
+"""
+Command-line entry point for model training.
+"""
 
 import argparse
 import json
@@ -191,6 +193,7 @@ def _build_feature_model(config):
 def _build_loaders(config, target_mode):
     image_size = config["image_size"]
     patch_division = image_size == XBDDataset.PATCH_SIZE
+
     train_transform, val_transform = get_transforms(image_size, image_size)
 
     train_dataset = XBDDataset(
@@ -296,10 +299,12 @@ def main(argv=None):
 
     checkpoint_path = config.get("localization_checkpoint")
 
+    # localization pre-training
     if config["stage"] in {"all", "localization"}:
         train_loader, val_loader = _build_loaders(config, "localization")
         checkpoint_path = _run_localization(config, train_loader, val_loader)
 
+    # damage segmentation fine-tuning
     if config["stage"] in {"all", "fine_tuning"}:
         train_loader, val_loader = _build_loaders(config, "damage")
 

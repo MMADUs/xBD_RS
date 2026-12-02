@@ -208,9 +208,6 @@ class LocalizationPretrainer:
         return averaged_losses, metrics
 
     def train(self):
-        """
-        Run localization training and return epoch history.
-        """
         print("Starting localization pretraining...\n")
 
         start_time = time.time()

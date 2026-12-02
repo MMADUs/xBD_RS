@@ -119,6 +119,7 @@ class DiceLoss(nn.Module):
         safe_targets = targets.masked_fill(~valid, 0)
 
         probs = F.softmax(logits, dim=1, dtype=torch.float32)
+
         targets_oh = F.one_hot(safe_targets, self.num_classes)
         targets_oh = targets_oh.permute(0, 3, 1, 2).float()
 
@@ -306,6 +307,7 @@ class LocalizationLoss(nn.Module):
 
     def forward(self, logits, targets):
         losses = self.components(logits, targets)
+
         return losses["loss"], losses["focal"], losses["dice"]
 
 
@@ -362,6 +364,7 @@ class SegmentationLoss(nn.Module):
     def components(self, logits, targets):
         if not (targets != self.ignore_index).any():
             zero = logits.sum(dtype=torch.float32) * 0.0
+
             return {
                 "loss": zero,
                 "focal": zero,
@@ -394,4 +397,5 @@ class SegmentationLoss(nn.Module):
 
     def forward(self, logits, targets):
         losses = self.components(logits, targets)
+        
         return losses["loss"], losses["cross_entropy"], losses["dice"]
