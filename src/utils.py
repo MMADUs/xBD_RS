@@ -7,9 +7,38 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def resolve_device(device_name):
+    """
+    Resolve an explicit device or select CUDA automatically when available.
+    """
+    if device_name == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    device = torch.device(device_name)
+
+    if device.type == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested but is not available.")
+
+    return device
+
+
+def limited_random_subset(dataset, max_samples: int, seed: int):
+    """
+    Return at most ``max_samples`` deterministic random dataset entries.
+    """
+    if max_samples <= 0:
+        raise ValueError(f"max_samples must be positive, got {max_samples}")
+
+    if len(dataset) <= max_samples:
+        return dataset
+
+    indices = random.Random(seed).sample(range(len(dataset)), k=max_samples)
+    return Subset(dataset, indices)
 
 
 def set_random_seed(seed: int):

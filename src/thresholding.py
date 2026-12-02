@@ -59,9 +59,7 @@ def _prepare_images(images, device):
     if images.ndim != 4:
         raise ValueError("Validation images must have shape [B, C, H, W].")
 
-    if images.shape[1] == 6:
-        images = images[:, :3]
-    elif images.shape[1] != 3:
+    if images.shape[1] != 3:
         raise ValueError(
             "Localization validation expects 3-channel pre-disaster images, "
             f"got {images.shape[1]} channels."

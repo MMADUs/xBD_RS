@@ -2,6 +2,7 @@
 
 import json
 import os
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -26,20 +27,19 @@ PATCH_COORDS = [
 
 
 class XBDDataset(Dataset):
-    """Load xBD images and stage-specific segmentation targets.
+    """
+    Load xBD inputs and targets for localization or damage segmentation.
 
     Localization samples contain a pre-disaster image and a binary mask made
-    from every pre-disaster building footprint. Damage samples contain either
-    a post-disaster image or a pre/post image pair and a five-class mask made
-    from the post-disaster annotations.
+    from every pre-disaster building footprint. Damage samples contain a
+    concatenated pre/post image pair and a five-class mask made from the
+    post-disaster annotations.
 
     Args:
         root:
             dataset split directory containing ``images`` and ``labels``
-        input_mode:
-            use only the post-disaster image or concatenate pre/post images
-        target_mode:
-            build binary localization targets or multiclass damage targets
+        task:
+            build localization or damage-segmentation samples
         patch_division:
             split each 1024 x 1024 sample into four 512 x 512 patches
         transform:
@@ -48,7 +48,13 @@ class XBDDataset(Dataset):
             target value assigned to buildings with unknown damage subtypes
     """
 
-    NUM_CLASSES = 5  # 0 = background, 1-4 = damage levels
+    CLASS_NAMES = {
+        "localization": {0: "background", 1: "building"},
+        "damage": {
+            0: "background",
+            **{class_id: name for name, class_id in DAMAGE_MAP.items()},
+        },
+    }
     PATCH_SIZE = 512
     IMAGE_SIZE = 1024
     NUM_PATCHES = len(PATCH_COORDS)  # 4
@@ -56,28 +62,19 @@ class XBDDataset(Dataset):
     def __init__(
         self,
         root: str,
-        input_mode: str = "post",
-        target_mode: str = "damage",
+        task: Literal["localization", "damage"],
         patch_division=False,
         transform=None,
         ignore_index: int = -1,
     ):
-        self.root = root
         self.transform = transform
         self.patch_division = patch_division
-        self.input_mode = input_mode
-        self.target_mode = target_mode
+        self.task = task
         self.ignore_index = ignore_index
 
-        if self.input_mode not in {"post", "pre_post"}:
+        if self.task not in {"localization", "damage"}:
             raise ValueError(
-                f"input_mode must be 'post' or 'pre_post', got {input_mode!r}"
-            )
-
-        if self.target_mode not in {"localization", "damage"}:
-            raise ValueError(
-                "target_mode must be 'localization' or 'damage', "
-                f"got {target_mode!r}"
+                "task must be 'localization' or 'damage', " f"got {task!r}"
             )
 
         img_dir = os.path.join(root, "images")
@@ -85,50 +82,35 @@ class XBDDataset(Dataset):
 
         valid_ext = (".png", ".jpg", ".jpeg")
 
-        self.samples: list[dict[str, str | None]] = []
+        self.samples: list[tuple[str, str, str]] = []
 
         for filename in sorted(os.listdir(img_dir)):
             # skip if not supported image format
             if not filename.lower().endswith(valid_ext):
                 continue
 
-            # skip if post disaster does not exist (no disaster result)
+            # Use post-disaster filenames as anchors for the guaranteed pairs.
             if "_post_disaster" not in filename:
                 continue
 
             stem = os.path.splitext(filename)[0]
+
             post_path = os.path.join(img_dir, filename)
             post_label_path = os.path.join(label_dir, stem + ".json")
+
             pre_filename = filename.replace("_post_disaster", "_pre_disaster")
             pre_stem = os.path.splitext(pre_filename)[0]
             pre_path = os.path.join(img_dir, pre_filename)
             pre_label_path = os.path.join(label_dir, pre_stem + ".json")
 
-            if self.target_mode == "damage" and not os.path.isfile(
-                post_label_path
-            ):
-                continue
-
-            needs_pre_image = (
-                self.target_mode == "localization"
-                or self.input_mode == "pre_post"
+            label_path = (
+                pre_label_path if self.task == "localization" else post_label_path
             )
-            if needs_pre_image and not os.path.isfile(pre_path):
+
+            if not os.path.isfile(pre_path) or not os.path.isfile(label_path):
                 continue
 
-            if self.target_mode == "localization" and not os.path.isfile(
-                pre_label_path
-            ):
-                continue
-
-            self.samples.append(
-                {
-                    "post_path": post_path,
-                    "pre_path": pre_path,
-                    "post_label_path": post_label_path,
-                    "pre_label_path": pre_label_path,
-                }
-            )
+            self.samples.append((pre_path, post_path, label_path))
 
         # self._index maps flat idx -> (sample_idx, patch_idx)
         if self.patch_division:
@@ -149,35 +131,30 @@ class XBDDataset(Dataset):
 
     def __getitem__(self, idx: int):
         sample_idx, patch_idx = self._index[idx]
-        sample = self.samples[sample_idx]
+        pre_path, post_path, label_path = self.samples[sample_idx]
 
-        if self.target_mode == "localization":
-            image = self._load_image(sample["pre_path"])
-            pre_image = None
-            mask = self._load_localization_mask(sample["pre_label_path"])
+        pre_image = self._load_image(pre_path)
+
+        if self.task == "localization":
+            post_image = None
+            mask = self._load_localization_mask(label_path)
         else:
-            image = self._load_image(sample["post_path"])
-            pre_image = (
-                self._load_image(sample["pre_path"])
-                if self.input_mode == "pre_post"
-                else None
-            )
-            mask = self._load_damage_mask(sample["post_label_path"])
+            post_image = self._load_image(post_path)
+            mask = self._load_damage_mask(label_path)
 
         if self.patch_division:
             row_0, row_1, col_0, col_1 = PATCH_COORDS[patch_idx]
 
-            image = image[row_0:row_1, col_0:col_1]
-
-            if pre_image is not None:
-                pre_image = pre_image[row_0:row_1, col_0:col_1]
-
+            pre_image = pre_image[row_0:row_1, col_0:col_1]
             mask = mask[row_0:row_1, col_0:col_1]
 
+            if post_image is not None:
+                post_image = post_image[row_0:row_1, col_0:col_1]
+
         if self.transform:
-            if pre_image is not None:
+            if post_image is not None:
                 augmented = self.transform(
-                    image=image,
+                    image=post_image,
                     pre_image=pre_image,
                     mask=mask,
                 )
@@ -187,19 +164,19 @@ class XBDDataset(Dataset):
                     dim=0,
                 )
             else:
-                augmented = self.transform(image=image, mask=mask)
+                augmented = self.transform(image=pre_image, mask=mask)
                 image = augmented["image"]
 
             mask = augmented["mask"]
-        elif pre_image is not None:
-            image = np.concatenate([pre_image, image], axis=2)
+        elif post_image is not None:
+            image = np.concatenate([pre_image, post_image], axis=2)
+        else:
+            image = pre_image
 
         return image, mask
 
     def _load_image(self, path: str) -> np.ndarray:
-        """
-        Load image as RGB uint8 (H, W, 3)
-        """
+        """Load image as RGB uint8 (H, W, 3)"""
         img = cv2.imread(path, cv2.IMREAD_COLOR)
         return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
@@ -211,14 +188,14 @@ class XBDDataset(Dataset):
         return data["features"]["xy"]
 
     def _fill_geometry(self, mask, geometry, value):
-        """Rasterize a Polygon or MultiPolygon into a target mask."""
+        """
+        Rasterize a Polygon or MultiPolygon into a target mask.
+        """
         if geometry.is_empty:
             return
 
         polygons = (
-            geometry.geoms
-            if geometry.geom_type == "MultiPolygon"
-            else (geometry,)
+            geometry.geoms if geometry.geom_type == "MultiPolygon" else (geometry,)
         )
 
         for polygon in polygons:
@@ -233,7 +210,9 @@ class XBDDataset(Dataset):
                 cv2.fillPoly(mask, [hole.reshape(-1, 1, 2)], 0)
 
     def _load_localization_mask(self, path: str) -> np.ndarray:
-        """Build a binary mask from every pre-disaster building footprint."""
+        """
+        Build a binary mask from every pre-disaster building footprint.
+        """
         mask = np.zeros((self.IMAGE_SIZE, self.IMAGE_SIZE), dtype=np.int32)
 
         for feature in self._load_features(path):
@@ -243,15 +222,15 @@ class XBDDataset(Dataset):
         return mask
 
     def _load_damage_mask(self, path: str) -> np.ndarray:
-        """Build a damage mask from post-disaster building annotations."""
+        """
+        Build a damage mask from post-disaster building annotations.
+        """
         mask = np.zeros((self.IMAGE_SIZE, self.IMAGE_SIZE), dtype=np.int32)
 
         for feature in self._load_features(path):
             subtype = feature.get("properties", {}).get("subtype", "")
             class_id = DAMAGE_MAP.get(subtype)
-            target_value = (
-                class_id if class_id is not None else self.ignore_index
-            )
+            target_value = class_id if class_id is not None else self.ignore_index
 
             geometry = wkt.loads(feature["wkt"])
             self._fill_geometry(mask, geometry, target_value)
@@ -259,20 +238,14 @@ class XBDDataset(Dataset):
         return mask
 
     def get_num_images(self) -> int:
-        """
-        Number of raw images (before patching)
-        """
+        """Number of raw images (before patching)"""
         return len(self.samples)
 
-    def get_class_names(self) -> dict[int, str]:
-        """
-        Maps class id -> damage label
-        """
-        return {
-            0: "background",
-            **{v: k for k, v in DAMAGE_MAP.items()},
-        }
+    @property
+    def num_classes(self) -> int:
+        """Number of target classes for the configured task."""
+        return len(self.CLASS_NAMES[self.task])
 
-    # def get_patch_coords(self) -> list[tuple[int, int, int, int]]:
-    #     """Returns the (r0, r1, c0, c1) crop coordinates for each patch slot."""
-    #     return PATCH_COORDS
+    def get_class_names(self) -> dict[int, str]:
+        """Map class IDs to labels for the configured task."""
+        return self.CLASS_NAMES[self.task].copy()

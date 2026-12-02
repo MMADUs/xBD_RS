@@ -4,14 +4,11 @@
 Command-line entry point for model training.
 """
 
-import argparse
-import json
 from pathlib import Path
 
-import torch
 from torch.utils.data import DataLoader
 
-from config import DEFAULT_CONFIG_PATH, load_config
+from config.args_parser import parse_config
 from config.transform import get_transforms
 from src.preprocess import XBDDataset
 from src.ft_trainer import FineTuningTrainer
@@ -24,116 +21,22 @@ from src.modules import (
     UNet,
 )
 from src.pretrainer import LocalizationPretrainer
-from src.utils import set_random_seed
+from src.utils import limited_random_subset, resolve_device, set_random_seed
 
-MODEL_CHOICES = {"unet", "deeplab", "segformer", "dinov2"}
-STAGE_CHOICES = {"all", "localization", "fine_tuning"}
-
-
-def _parse_json_or_string(value):
-    try:
-        return json.loads(value)
-    except json.JSONDecodeError:
-        return value
+MODEL_CHOICES = {
+    "unet",
+    "deeplab",
+    "segformer",
+    "dinov2",
+}
+TEST_SAMPLE_COUNT = 100
 
 
-def _argument_type(default_value):
-    if isinstance(default_value, int):
-        return int
-    if isinstance(default_value, float):
-        return float
-    if isinstance(default_value, (dict, list)):
-        return json.loads
-    if default_value is None:
-        return _parse_json_or_string
-    return str
-
-
-def _build_parser(config):
-    parser = argparse.ArgumentParser(description="xBD two-stage trainer script")
-    parser.add_argument(
-        "--config",
-        default=str(DEFAULT_CONFIG_PATH),
-        help="JSON configuration file",
-    )
-    parser.add_argument(
-        "--print-config",
-        action="store_true",
-        help="print the merged configuration and exit",
-    )
-
-    for key, default_value in config.items():
-        option = "--" + key.replace("_", "-")
-
-        if isinstance(default_value, bool):
-            parser.add_argument(
-                option,
-                dest=key,
-                action=argparse.BooleanOptionalAction,
-                default=argparse.SUPPRESS,
-                help=f"override {key} (default: {default_value})",
-            )
-        else:
-            parser.add_argument(
-                option,
-                dest=key,
-                type=_argument_type(default_value),
-                default=argparse.SUPPRESS,
-                help=f"override {key} (default: {default_value})",
-            )
-
-    return parser
-
-
-def parse_config(argv=None):
-    """
-    Load JSON defaults and apply matching command-line overrides.
-    """
-    config_parser = argparse.ArgumentParser(add_help=False)
-    config_parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
-
-    known_args, _ = config_parser.parse_known_args(argv)
-    config = load_config(known_args.config)
-    parser = _build_parser(config)
-
-    args = vars(parser.parse_args(argv))
-    print_config = args.pop("print_config")
-
-    args.pop("config")
-    config.update(args)
-
-    if print_config:
-        print(json.dumps(config, indent=2))
-        return None
-
-    return config
-
-
-def _resolve_device(device_name):
-    if device_name == "auto":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-    device = torch.device(device_name)
-
-    if device.type == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("CUDA was requested but is not available.")
-
-    return device
-
-
-def _validate_config(config):
+def _validate_config(config, task):
     if config["model"] not in MODEL_CHOICES:
         raise ValueError(
             f"model must be one of {sorted(MODEL_CHOICES)}, " f"got {config['model']!r}"
         )
-
-    if config["stage"] not in STAGE_CHOICES:
-        raise ValueError(
-            f"stage must be one of {sorted(STAGE_CHOICES)}, " f"got {config['stage']!r}"
-        )
-
-    if config["input_mode"] != "pre_post":
-        raise ValueError("Two-stage training requires input_mode='pre_post'.")
 
     if config["image_size"] not in {
         XBDDataset.PATCH_SIZE,
@@ -142,6 +45,13 @@ def _validate_config(config):
         raise ValueError(
             f"image_size must be {XBDDataset.PATCH_SIZE} or "
             f"{XBDDataset.IMAGE_SIZE}, got {config['image_size']}"
+        )
+
+    if task == "damage" and config["num_classes"] != len(
+        XBDDataset.CLASS_NAMES["damage"]
+    ):
+        raise ValueError(
+            "Damage segmentation requires five classes, " f"got {config['num_classes']}"
         )
 
 
@@ -153,7 +63,6 @@ def _build_feature_model(config):
     # unet
     if model_name == "unet":
         return UNet(
-            num_classes=config["num_classes"],
             in_channels=3,
             pretrained=pretrained,
         )
@@ -190,7 +99,7 @@ def _build_feature_model(config):
     raise ValueError(f"Unsupported model: {model_name}")
 
 
-def _build_loaders(config, target_mode):
+def _build_loaders(config, task, sample_limit=None):
     image_size = config["image_size"]
     patch_division = image_size == XBDDataset.PATCH_SIZE
 
@@ -198,20 +107,34 @@ def _build_loaders(config, target_mode):
 
     train_dataset = XBDDataset(
         root=config["train_dir"],
-        input_mode=config["input_mode"],
-        target_mode=target_mode,
+        task=task,
         patch_division=patch_division,
         transform=train_transform,
         ignore_index=config["ignore_index"],
     )
     val_dataset = XBDDataset(
         root=config["val_dir"],
-        input_mode=config["input_mode"],
-        target_mode=target_mode,
+        task=task,
         patch_division=patch_division,
         transform=val_transform,
         ignore_index=config["ignore_index"],
     )
+
+    if sample_limit is not None:
+        train_dataset = limited_random_subset(
+            train_dataset,
+            max_samples=sample_limit,
+            seed=config["random_seed"],
+        )
+        val_dataset = limited_random_subset(
+            val_dataset,
+            max_samples=sample_limit,
+            seed=config["random_seed"],
+        )
+        print(
+            f"[test] {task}: {len(train_dataset)} training samples, "
+            f"{len(val_dataset)} validation samples"
+        )
 
     num_workers = config["num_workers"]
     loader_options = {
@@ -224,7 +147,10 @@ def _build_loaders(config, target_mode):
         train_dataset,
         batch_size=config["batch_size"],
         shuffle=True,
-        drop_last=config["train_drop_last"],
+        drop_last=(
+            config["train_drop_last"]
+            and len(train_dataset) >= config["batch_size"]
+        ),
         **loader_options,
     )
     val_loader = DataLoader(
@@ -279,40 +205,101 @@ def _run_fine_tuning(config, train_loader, val_loader, checkpoint_path):
     trainer.train()
 
 
-def main(argv=None):
-    config = parse_config(argv)
+def _prepare_runtime_config(config, test_mode=False):
+    config = config.copy()
+    config["device"] = resolve_device(config["device"])
+    experiment_name = config["experiment_name"]
 
-    if config is None:
+    if test_mode:
+        experiment_name += "_test"
+
+    config["output_dir"] = str(Path(config["output_dir"]) / experiment_name)
+    return config
+
+
+def main(argv=None):
+    configs = parse_config(argv)
+
+    if configs is None:
         return
 
-    _validate_config(config)
+    stage = configs["stage"]
+    test_mode = configs["test"]
 
-    config["device"] = _resolve_device(config["device"])
-    config["output_dir"] = str(Path(config["output_dir"]) / config["experiment_name"])
+    sample_limit = TEST_SAMPLE_COUNT if test_mode else None
+    
+    localization_config = configs["localization"]
+    segmentation_config = configs["segmentation"]
 
-    set_random_seed(config["random_seed"])
+    if stage in {"all", "localization"}:
+        _validate_config(localization_config, task="localization")
 
-    print(
-        f"model={config['model']} | stage={config['stage']} | "
-        f"device={config['device']}"
+    if stage in {"all", "fine_tuning"}:
+        _validate_config(segmentation_config, task="damage")
+
+    if stage == "all" and localization_config["model"] != segmentation_config["model"]:
+        raise ValueError(
+            "Two-stage training requires matching localization and "
+            "segmentation model architectures."
+        )
+
+    if localization_config is not None:
+        localization_config = _prepare_runtime_config(
+            localization_config,
+            test_mode=test_mode,
+        )
+
+    if segmentation_config is not None:
+        segmentation_config = _prepare_runtime_config(
+            segmentation_config,
+            test_mode=test_mode,
+        )
+
+    checkpoint_path = (
+        segmentation_config.get("localization_checkpoint")
+        if segmentation_config is not None
+        else None
     )
 
-    checkpoint_path = config.get("localization_checkpoint")
-
     # localization pre-training
-    if config["stage"] in {"all", "localization"}:
-        train_loader, val_loader = _build_loaders(config, "localization")
-        checkpoint_path = _run_localization(config, train_loader, val_loader)
+    if stage in {"all", "localization"}:
+        set_random_seed(localization_config["random_seed"])
+        print(
+            f"model={localization_config['model']} | stage=localization | "
+            f"device={localization_config['device']}"
+        )
+        train_loader, val_loader = _build_loaders(
+            localization_config,
+            task="localization",
+            sample_limit=sample_limit,
+        )
+        checkpoint_path = _run_localization(
+            localization_config,
+            train_loader,
+            val_loader,
+        )
 
     # damage segmentation fine-tuning
-    if config["stage"] in {"all", "fine_tuning"}:
-        train_loader, val_loader = _build_loaders(config, "damage")
+    if stage in {"all", "fine_tuning"}:
+        set_random_seed(segmentation_config["random_seed"])
+        print(
+            f"model={segmentation_config['model']} | stage=fine_tuning | "
+            f"device={segmentation_config['device']}"
+        )
+        train_loader, val_loader = _build_loaders(
+            segmentation_config,
+            task="damage",
+            sample_limit=sample_limit,
+        )
 
         if checkpoint_path is None:
-            checkpoint_path = _localization_checkpoint_path(config)
+            raise ValueError(
+                "Segmentation-only training requires localization_checkpoint "
+                "in the segmentation config."
+            )
 
         _run_fine_tuning(
-            config,
+            segmentation_config,
             train_loader,
             val_loader,
             checkpoint_path,

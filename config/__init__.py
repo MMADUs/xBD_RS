@@ -4,6 +4,14 @@
 Configuration loading for xBD training experiments.
 """
 
-from config.conf_utils import DEFAULT_CONFIG_PATH, load_config
+from config.conf_utils import (
+    DEFAULT_LOCALIZATION_CONFIG_PATH,
+    DEFAULT_SEGMENTATION_CONFIG_PATH,
+    load_config,
+)
 
-__all__ = ["DEFAULT_CONFIG_PATH", "load_config"]
+__all__ = [
+    "DEFAULT_LOCALIZATION_CONFIG_PATH",
+    "DEFAULT_SEGMENTATION_CONFIG_PATH",
+    "load_config",
+]

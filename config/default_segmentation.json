@@ -3,22 +3,18 @@
   "random_seed": 42,
   "device": "auto",
   "output_dir": ".output",
-  "stage": "all",
   "model": "unet",
   "pretrained": false,
   "freeze_encoder": false,
   "model_checkpoint": null,
   "local_files_only": true,
-  "localization_checkpoint": null,
+  "localization_checkpoint": ".output/xbd_two_stage_baseline/unet/localization/best_model.pth",
 
   "train_dir": ".dataset/train",
   "val_dir": ".dataset/hold",
-  "test_dir": ".dataset/test",
-  "input_mode": "pre_post",
   "image_size": 512,
   "batch_size": 4,
   "val_batch_size": 4,
-  "test_batch_size": 4,
   "num_workers": 4,
   "pin_memory": true,
   "persistent_workers": true,
@@ -29,7 +25,6 @@
   "lr": 0.001,
   "weight_decay": 0.001,
   "grad_clip": 1.0,
-
   "lr_warmup_epochs": 3,
   "min_lr_ratio": 0.01,
 
@@ -41,11 +36,8 @@
   "dice_weight": 1.0,
   "ce_weight": 1.0,
   "focal_gamma": 2.0,
-  "localization_focal_alpha": null,
   "label_smoothing": 0.1,
   "ignore_index": -1,
-
-  "localization_threshold": 0.5,
 
   "classes": {
     "background": {

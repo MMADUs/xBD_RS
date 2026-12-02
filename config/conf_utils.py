@@ -7,17 +7,19 @@ Load JSON experiment configuration.
 import json
 from pathlib import Path
 
+CONFIG_DIR = Path(__file__).parent
 
-DEFAULT_CONFIG_PATH = Path(__file__).with_name("default.json")
+DEFAULT_LOCALIZATION_CONFIG_PATH = CONFIG_DIR / "default_localization.json"
+DEFAULT_SEGMENTATION_CONFIG_PATH = CONFIG_DIR / "default_segmentation.json"
 
 
-def load_config(config_path=DEFAULT_CONFIG_PATH):
+def load_config(config_path):
     """
     Load a JSON configuration file as a dictionary.
 
     Args:
         config_path:
-            JSON file to load, defaulting to ``config/default.json``
+            JSON configuration file to load
     """
     with open(config_path, "r", encoding="utf-8") as config_file:
         return json.load(config_file)

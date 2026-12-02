@@ -25,9 +25,7 @@ class LocalizationPretrainer:
     """
     Train a localization head on pre-disaster images and building masks.
 
-    The standard loader supplies a pre-disaster RGB image and a binary
-    footprint mask. Paired images and multiclass masks are still normalized
-    to that contract for compatibility with custom loaders.
+    The loader supplies a pre-disaster RGB image and a binary footprint mask.
 
     Args:
         model:
@@ -134,12 +132,10 @@ class LocalizationPretrainer:
         images = images.to(self.device, non_blocking=True)
         masks = masks.to(self.device, non_blocking=True).long()
 
-        if images.shape[1] == 6:
-            images = images[:, :3]
-        elif images.shape[1] != 3:
+        if images.shape[1] != 3:
             raise ValueError(
-                "Localization expects 3-channel pre-disaster images or paired "
-                f"6-channel images, got {images.shape[1]} channels."
+                "Localization expects 3-channel pre-disaster images, "
+                f"got {images.shape[1]} channels."
             )
 
         ignore_index = self.config["ignore_index"]
