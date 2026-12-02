@@ -1,6 +1,8 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
-"""Validation-based threshold optimization for building localization."""
+"""
+Validation-based threshold optimization for building localization.
+"""
 
 import json
 from pathlib import Path
@@ -15,8 +17,8 @@ from src.inference import (
     test_time_augmentation,
 )
 
-
-DEFAULT_THRESHOLDS = tuple(value / 100 for value in range(5, 100, 5))
+# creates the default candidate thresholds from 0.05 to 0.95, increasing by 0.05
+THRESHOLD_CANDIDATES = tuple(value / 100 for value in range(5, 100, 5))
 INFERENCE_MODES = {"full", "quartile"}
 SELECTION_METRICS = {"f1", "iou"}
 
@@ -29,8 +31,7 @@ def _validate_options(thresholds, metric, inference_mode):
 
     if inference_mode not in INFERENCE_MODES:
         raise ValueError(
-            "inference_mode must be 'full' or 'quartile', "
-            f"got {inference_mode!r}"
+            "inference_mode must be 'full' or 'quartile', " f"got {inference_mode!r}"
         )
 
     threshold_values = sorted({float(value) for value in thresholds})
@@ -265,8 +266,7 @@ def _build_result(
         "use_tta": use_tta,
         "valid_pixels": valid_pixels,
         "building_pixels": int(
-            true_positive[best_index].item()
-            + false_negative[best_index].item()
+            true_positive[best_index].item() + false_negative[best_index].item()
         ),
         "sweep": sweep,
     }
@@ -276,14 +276,15 @@ def optimize_localization_threshold(
     model,
     validation_loader,
     output_path,
-    thresholds=DEFAULT_THRESHOLDS,
+    thresholds=THRESHOLD_CANDIDATES,
     metric="f1",
     inference_mode="full",
     use_tta=False,
     device=None,
     ignore_index=-1,
 ):
-    """Select and save the best localization threshold on validation data.
+    """
+    Select and save the best localization threshold on validation data.
 
     The validation inference mode and TTA flag should match the later test
     inference settings. Quartile mode accepts either complete 1024 x 1024
@@ -308,9 +309,6 @@ def optimize_localization_threshold(
             inference device; defaults to the model device
         ignore_index:
             validation-mask value excluded from optimization
-
-    Returns:
-        Dictionary containing the selected threshold and complete sweep.
     """
     threshold_values = _validate_options(thresholds, metric, inference_mode)
     resolved_device = _resolve_device(model, device)
@@ -319,6 +317,7 @@ def optimize_localization_threshold(
         device=resolved_device,
         dtype=torch.float32,
     )
+
     true_positive = torch.zeros(len(threshold_values), dtype=torch.long)
     false_positive = torch.zeros(len(threshold_values), dtype=torch.long)
     false_negative = torch.zeros(len(threshold_values), dtype=torch.long)
@@ -336,12 +335,14 @@ def optimize_localization_threshold(
             ):
                 images = _prepare_images(images, resolved_device)
                 targets = _prepare_targets(targets, resolved_device)
+
                 probabilities = _predict_for_mode(
                     model,
                     images,
                     inference_mode,
                     use_tta,
                 )
+
                 batch_counts = _batch_counts(
                     probabilities,
                     targets,

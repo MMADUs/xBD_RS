@@ -1,10 +1,15 @@
 # Copyright 2025-2026 Muhammad Nizwa. All rights reserved.
 
-"""Post-processing utilities for localization-guided damage masks."""
+"""
+Post-processing utilities for localization-guided damage masks.
 
-import torch
+Its individual operations are:
+1. Probability thresholding
+2. Binary morphological dilation using a 5x5 structuring element
+3. Localization-mask gating of damage predictions
+"""
+
 import torch.nn.functional as F
-
 
 DILATION_KERNEL_SIZE = 5
 BACKGROUND_CLASS = 0
@@ -15,7 +20,8 @@ def build_localization_mask(
     threshold,
     dilation=True,
 ):
-    """Convert localization probabilities into a binary building mask.
+    """
+    Convert localization probabilities into a binary building mask.
 
     Args:
         localization_probabilities:
@@ -24,9 +30,6 @@ def build_localization_mask(
             optimized probability threshold used to identify buildings
         dilation:
             whether to expand the building mask with one 5 x 5 dilation
-
-    Returns:
-        Boolean building mask shaped ``[B, H, W]``.
     """
     if not 0.0 <= threshold <= 1.0:
         raise ValueError(f"threshold must be between 0 and 1, got {threshold}")
@@ -42,8 +45,7 @@ def build_localization_mask(
 
     if localization_probabilities.ndim != 3:
         raise ValueError(
-            "Localization probabilities must have shape [B, 1, H, W] "
-            "or [B, H, W]."
+            "Localization probabilities must have shape [B, 1, H, W] " "or [B, H, W]."
         )
 
     if not localization_probabilities.is_floating_point():
@@ -52,12 +54,16 @@ def build_localization_mask(
     building_mask = localization_probabilities >= threshold
 
     if dilation:
-        building_mask = F.max_pool2d(
-            building_mask.unsqueeze(1).float(),
-            kernel_size=DILATION_KERNEL_SIZE,
-            stride=1,
-            padding=DILATION_KERNEL_SIZE // 2,
-        ).squeeze(1).bool()
+        building_mask = (
+            F.max_pool2d(
+                building_mask.unsqueeze(1).float(),
+                kernel_size=DILATION_KERNEL_SIZE,
+                stride=1,
+                padding=DILATION_KERNEL_SIZE // 2,
+            )
+            .squeeze(1)
+            .bool()
+        )
 
     return building_mask
 
@@ -68,7 +74,8 @@ def refine_damage_predictions(
     threshold,
     dilation=True,
 ):
-    """Restrict damage predictions to the localized building region.
+    """
+    Restrict damage predictions to the localized building region.
 
     Damage classes are selected with ``argmax``. Pixels outside the binary
     localization mask are then forced to class 0 (background).
@@ -82,14 +89,9 @@ def refine_damage_predictions(
             optimized localization probability threshold
         dilation:
             whether to expand the building mask with one 5 x 5 dilation
-
-    Returns:
-        Refined integer damage mask shaped ``[B, H, W]``.
     """
     if damage_probabilities.ndim != 4:
-        raise ValueError(
-            "Damage probabilities must have shape [B, C, H, W]."
-        )
+        raise ValueError("Damage probabilities must have shape [B, C, H, W].")
 
     if damage_probabilities.shape[1] < 2:
         raise ValueError("Damage probabilities must contain multiple classes.")

@@ -8,13 +8,14 @@ import albumentations as A
 import cv2
 from albumentations.pytorch import ToTensorV2
 
-
+# best to make this as default no matter if we're using imagenet or not
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 def get_transforms(height, width):
-    """Build training and validation transforms for an output size.
+    """
+    Build training and validation transforms for an output size.
 
     Args:
         height:
@@ -52,6 +53,7 @@ def get_transforms(height, width):
         ],
         additional_targets={"pre_image": "image"},
     )
+
     val_transform = A.Compose(
         [
             A.Resize(height, width),
@@ -60,4 +62,5 @@ def get_transforms(height, width):
         ],
         additional_targets={"pre_image": "image"},
     )
+
     return train_transform, val_transform

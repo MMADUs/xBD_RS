@@ -111,9 +111,6 @@ def test_time_augmentation(model, inputs):
             model returning logits shaped ``[B, C, H, W]``
         inputs:
             normalized input tensor shaped ``[B, C, H, W]``
-
-    Returns:
-        Averaged probability tensor shaped ``[B, C, H, W]``.
     """
     if inputs.ndim != 4:
         raise ValueError("TTA inputs must have shape [B, C, H, W].")
@@ -125,13 +122,17 @@ def test_time_augmentation(model, inputs):
     try:
         with torch.inference_mode():
             for rotation, horizontal_flip in TTA_TRANSFORMS:
+                # apply augmentation
                 augmented = _apply_spatial_transform(
                     inputs,
                     rotation,
                     horizontal_flip,
                 )
 
+                # predicting pixel probabilities
                 probabilities = _to_probabilities(model(augmented))
+
+                # inverse-augmentation
                 probabilities = _invert_spatial_transform(
                     probabilities,
                     rotation,
@@ -150,6 +151,7 @@ def test_time_augmentation(model, inputs):
     finally:
         model.train(was_training)
 
+    # average all probabilities
     return probability_sum / len(TTA_TRANSFORMS)
 
 
@@ -164,9 +166,6 @@ def recombine_quarter_tiles(quarter_tiles: Sequence[torch.Tensor]):
     Args:
         quarter_tiles:
             sequence of four tensors ending in ``[512, 512]``
-
-    Returns:
-        Recombined tensor ending in ``[1024, 1024]``.
     """
     if len(quarter_tiles) != 4:
         raise ValueError(f"Expected four quarter tiles, got {len(quarter_tiles)}.")
@@ -228,9 +227,6 @@ def full_size_inference(
             whether to average eight rotation/reflection predictions
         device:
             inference device; defaults to the localization model device
-
-    Returns:
-        Mapping containing localization and damage probability tensors.
     """
     _validate_inputs(pre_images, post_images)
     _validate_spatial_size(pre_images, FULL_IMAGE_SIZE)
@@ -269,7 +265,8 @@ def quartile_inference(
     use_tta=False,
     device=None,
 ):
-    """Run two-stage inference on four tiles and recombine the probabilities.
+    """
+    Run two-stage inference on four tiles and recombine the probabilities.
 
     Each 1024 x 1024 input is split into four non-overlapping 512 x 512 tiles.
     Tiles are inferred separately to reduce peak model memory, then
@@ -289,8 +286,6 @@ def quartile_inference(
         device:
             inference device; defaults to the localization model device
 
-    Returns:
-        Mapping containing recombined localization and damage probabilities.
     """
     _validate_inputs(pre_images, post_images)
     _validate_spatial_size(pre_images, FULL_IMAGE_SIZE)
