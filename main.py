@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader
 
 from config import DEFAULT_CONFIG_PATH, load_config
 from config.transform import get_transforms
-from src.dataset import XBDDataset
+from src.preprocess import XBDDataset
 from src.ft_trainer import FineTuningTrainer
 from src.modules import (
     DINOv2,

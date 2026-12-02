@@ -12,7 +12,7 @@ import torch.nn as nn
 import torchvision.models as models
 
 from src.modules.adapter import adapt_first_conv
-from src.modules.fuse_head import DamageHead, LocalizationHead
+from src.modules.proj_head import DamageHead, LocalizationHead
 
 
 class DecoderBlock(nn.Module):

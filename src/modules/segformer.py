@@ -11,7 +11,7 @@ import torch
 import torch.nn as nn
 from transformers import SegformerConfig, SegformerForSemanticSegmentation
 
-from src.modules.fuse_head import LocalizationHead, DamageHead
+from src.modules.proj_head import LocalizationHead, DamageHead
 
 
 class SegFormer(nn.Module):

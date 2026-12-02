@@ -13,7 +13,7 @@ import torch.nn.functional as F
 from torchvision.models import resnet50, ResNet50_Weights
 
 from src.modules.adapter import adapt_first_conv
-from src.modules.fuse_head import LocalizationHead, DamageHead
+from src.modules.proj_head import LocalizationHead, DamageHead
 
 
 class ASPP(nn.Module):

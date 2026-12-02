@@ -12,7 +12,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from transformers import Dinov2Config, Dinov2Model
 
-from src.modules.fuse_head import LocalizationHead, DamageHead
+from src.modules.proj_head import LocalizationHead, DamageHead
 
 
 class DINOv2(nn.Module):

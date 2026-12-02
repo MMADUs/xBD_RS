@@ -8,7 +8,7 @@ transformer backbones only when they are requested.
 """
 
 from src.modules.deeplab_v3p import DeepLabV3Plus
-from src.modules.fuse_head import DamageHead, LocalizationHead
+from src.modules.proj_head import DamageHead, LocalizationHead
 from src.modules.unet import UNet
 from src.modules.dino_v2 import DINOv2
 from src.modules.segformer import SegFormer
