@@ -18,7 +18,7 @@ from tqdm import tqdm
 from src.callbacks import EarlyStopping, TrainCheckpoint, TrainingCallback
 from src.metrics import compute_localization_metrics, update_confusion_matrix
 from src.modules import LocalizationLoss
-from src.utils import get_amp_dtype, time_formatter
+from src.utils import get_amp_dtype, print_parameter_summary, time_formatter
 
 
 class LocalizationPretrainer:
@@ -204,7 +204,9 @@ class LocalizationPretrainer:
         return averaged_losses, metrics
 
     def train(self):
-        print("Starting localization pretraining...\n")
+        print("Starting localization pretraining...")
+        print_parameter_summary(self.model)
+        print()
 
         start_time = time.time()
 

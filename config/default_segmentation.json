@@ -1,5 +1,5 @@
 {
-  "experiment_name": "xbd_two_stage_baseline",
+  "experiment_name": "xbd_default_unet",
   "random_seed": 42,
   "device": "auto",
   "output_dir": ".output",
@@ -8,13 +8,13 @@
   "freeze_encoder": false,
   "model_checkpoint": null,
   "local_files_only": true,
-  "localization_checkpoint": ".output/xbd_two_stage_baseline/unet/localization/best_model.pth",
+  "localization_checkpoint": ".output/xbd_default_unet/unet/localization/best_model.pth",
 
   "train_dir": ".dataset/train",
   "val_dir": ".dataset/hold",
-  "image_size": 512,
-  "batch_size": 4,
-  "val_batch_size": 4,
+  "image_size": 1024,
+  "batch_size": 2,
+  "val_batch_size": 1,
   "num_workers": 4,
   "pin_memory": true,
   "persistent_workers": true,
@@ -40,26 +40,11 @@
   "ignore_index": -1,
 
   "classes": {
-    "background": {
-      "id": 0,
-      "weight": 0.2
-    },
-    "no_damage": {
-      "id": 1,
-      "weight": 1.0
-    },
-    "minor_damage": {
-      "id": 2,
-      "weight": 2.0
-    },
-    "major_damage": {
-      "id": 3,
-      "weight": 3.0
-    },
-    "destroyed": {
-      "id": 4,
-      "weight": 3.0
-    }
+    "background": { "id": 0, "weight": 0.2 },
+    "no_damage": { "id": 1, "weight": 1.0 },
+    "minor_damage": { "id": 2, "weight": 2.0 },
+    "major_damage": { "id": 3, "weight": 3.0 },
+    "destroyed": { "id": 4, "weight": 3.0 }
   },
 
   "early_stopping_patience": 3,

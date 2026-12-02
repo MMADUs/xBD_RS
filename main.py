@@ -205,15 +205,10 @@ def _run_fine_tuning(config, train_loader, val_loader, checkpoint_path):
     trainer.train()
 
 
-def _prepare_runtime_config(config, test_mode=False):
+def _prepare_runtime_config(config):
     config = config.copy()
     config["device"] = resolve_device(config["device"])
-    experiment_name = config["experiment_name"]
-
-    if test_mode:
-        experiment_name += "_test"
-
-    config["output_dir"] = str(Path(config["output_dir"]) / experiment_name)
+    config["output_dir"] = str(Path(config["output_dir"]) / config["experiment_name"])
     return config
 
 
@@ -244,16 +239,10 @@ def main(argv=None):
         )
 
     if localization_config is not None:
-        localization_config = _prepare_runtime_config(
-            localization_config,
-            test_mode=test_mode,
-        )
+        localization_config = _prepare_runtime_config(localization_config)
 
     if segmentation_config is not None:
-        segmentation_config = _prepare_runtime_config(
-            segmentation_config,
-            test_mode=test_mode,
-        )
+        segmentation_config = _prepare_runtime_config(segmentation_config)
 
     checkpoint_path = (
         segmentation_config.get("localization_checkpoint")

@@ -1,0 +1,36 @@
+{
+  "experiment_name": "xbd_deeplabv3p",
+  "random_seed": 42,
+  "device": "auto",
+  "output_dir": ".output",
+  "model": "deeplab",
+  "pretrained": true,
+
+  "train_dir": ".dataset/train",
+  "val_dir": ".dataset/hold",
+  "image_size": 1024,
+  "batch_size": 2,
+  "val_batch_size": 1,
+  "num_workers": 4,
+  "pin_memory": true,
+  "persistent_workers": true,
+  "train_drop_last": true,
+
+  "epochs": 25,
+  "lr": 0.0003,
+  "weight_decay": 0.0005,
+  "grad_clip": 1.0,
+  "lr_warmup_epochs": 3,
+  "min_lr_ratio": 0.01,
+
+  "focal_weight": 1.0,
+  "dice_weight": 1.0,
+  "focal_gamma": 2.0,
+  "localization_focal_alpha": null,
+  "ignore_index": -1,
+  "localization_threshold": 0.5,
+
+  "early_stopping_patience": 5,
+  "ckpt_basename": "best_model",
+  "ckpt_format": ".pth"
+}

@@ -19,7 +19,12 @@ from tqdm import tqdm
 from src.callbacks import EarlyStopping, TrainCheckpoint, TrainingCallback
 from src.metrics import compute_segmentation_metrics, update_confusion_matrix
 from src.modules import SegmentationLoss
-from src.utils import get_amp_dtype, get_class_weights, time_formatter
+from src.utils import (
+    get_amp_dtype,
+    get_class_weights,
+    print_parameter_summary,
+    time_formatter,
+)
 
 
 class FineTuningTrainer:
@@ -214,6 +219,7 @@ class FineTuningTrainer:
             self.feature_module.requires_grad_(True)
             self.features_frozen = False
             print(f"[unfreeze] Shared feature module unfrozen at epoch {epoch}.")
+            print_parameter_summary(self.model)
 
     def _prepare_batch(self, images, masks):
         images = images.to(self.device, non_blocking=True)
@@ -292,7 +298,9 @@ class FineTuningTrainer:
         return averaged_losses, metrics
 
     def train(self):
-        print("Starting damage segmentation fine-tuning...\n")
+        print("Starting damage segmentation fine-tuning...")
+        print_parameter_summary(self.model)
+        print()
 
         start_time = time.time()
 

@@ -1,0 +1,50 @@
+{
+  "experiment_name": "xbd_deeplabv3p",
+  "random_seed": 42,
+  "device": "auto",
+  "output_dir": ".output",
+  "model": "deeplab",
+  "pretrained": false,
+  "localization_checkpoint": ".output/xbd_deeplabv3p/deeplab/localization/best_model.pth",
+
+  "train_dir": ".dataset/train",
+  "val_dir": ".dataset/hold",
+  "image_size": 1024,
+  "batch_size": 2,
+  "val_batch_size": 1,
+  "num_workers": 4,
+  "pin_memory": true,
+  "persistent_workers": true,
+  "train_drop_last": true,
+
+  "num_classes": 5,
+  "epochs": 25,
+  "lr": 0.001,
+  "weight_decay": 0.0005,
+  "grad_clip": 1.0,
+  "lr_warmup_epochs": 3,
+  "min_lr_ratio": 0.01,
+
+  "two_phase": true,
+  "warmup_epochs": 3,
+  "unfreeze_lr": 0.0003,
+
+  "focal_weight": 1.0,
+  "dice_weight": 1.0,
+  "ce_weight": 1.0,
+  "focal_gamma": 2.0,
+  "label_smoothing": 0.1,
+  "ignore_index": -1,
+
+  "classes": {
+    "background": {"id": 0, "weight": 0.2},
+    "no_damage": {"id": 1, "weight": 1.0},
+    "minor_damage": {"id": 2, "weight": 2.0},
+    "major_damage": {"id": 3, "weight": 3.0},
+    "destroyed": {"id": 4, "weight": 3.0}
+  },
+
+  "early_stopping_patience": 7,
+  "ckpt_basename": "best_model",
+  "ckpt_format": ".pth"
+}

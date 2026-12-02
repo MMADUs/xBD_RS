@@ -41,6 +41,22 @@ def limited_random_subset(dataset, max_samples: int, seed: int):
     return Subset(dataset, indices)
 
 
+def print_parameter_summary(model: nn.Module) -> None:
+    """Print trainable and total parameter counts for a model."""
+    total = sum(parameter.numel() for parameter in model.parameters())
+    trainable = sum(
+        parameter.numel()
+        for parameter in model.parameters()
+        if parameter.requires_grad
+    )
+    percentage = 100.0 * trainable / total if total else 0.0
+
+    print(
+        f"Parameters: {trainable:,} trainable / {total:,} total "
+        f"({percentage:.2f}% trainable)"
+    )
+
+
 def set_random_seed(seed: int):
     """
     Set random seed for reproducibility.
