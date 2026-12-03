@@ -29,6 +29,7 @@ class DINOv2(nn.Module):
         checkpoint="facebook/dinov2-small",
         local_files_only=True,
         freeze_encoder=False,
+        feature_layers=(3, 6, 9, 12),
     ):
         super().__init__()
 
@@ -51,21 +52,64 @@ class DINOv2(nn.Module):
         self.freeze_encoder = freeze_encoder
         self.patch_size = self.encoder.config.patch_size
 
+        self.feature_layers = tuple(feature_layers)
+
+        if not self.feature_layers:
+            raise ValueError(
+                "feature_layers must contain at least one transformer block"
+            )
+
+        if tuple(sorted(set(self.feature_layers))) != self.feature_layers:
+            raise ValueError("feature_layers must be unique and ordered")
+
+        if self.feature_layers[0] < 1 or self.feature_layers[-1] > len(
+            self.encoder.encoder.layer
+        ):
+            raise ValueError(
+                "feature_layers must refer to transformer blocks in the range "
+                f"1..{len(self.encoder.encoder.layer)}, got {self.feature_layers}"
+            )
+
         if self.freeze_encoder:
             self.encoder.requires_grad_(False)
             self.encoder.eval()
 
         self.out_channels = 128
+        projection_channels = 64
+
+        self.layer_projections = nn.ModuleList(
+            [
+                nn.Sequential(
+                    nn.Conv2d(
+                        self.encoder.config.hidden_size,
+                        projection_channels,
+                        kernel_size=1,
+                        bias=False,
+                    ),
+                    nn.GroupNorm(8, projection_channels),
+                    nn.GELU(),
+                )
+                for _ in self.feature_layers
+            ]
+        )
 
         self.decoder = nn.Sequential(
             nn.Conv2d(
-                self.encoder.config.hidden_size,
+                projection_channels * len(self.feature_layers),
                 self.out_channels,
                 kernel_size=1,
+                bias=False,
             ),
             nn.GroupNorm(8, self.out_channels),
             nn.GELU(),
-            nn.Conv2d(self.out_channels, self.out_channels, kernel_size=3, padding=1),
+            nn.Conv2d(
+                self.out_channels,
+                self.out_channels,
+                kernel_size=3,
+                padding=1,
+                bias=False,
+            ),
+            nn.GroupNorm(8, self.out_channels),
             nn.GELU(),
         )
 
@@ -93,20 +137,37 @@ class DINOv2(nn.Module):
                 align_corners=False,
             )
 
-        encoder_output = self.encoder(pixel_values=x)
-        patch_tokens = encoder_output.last_hidden_state[:, 1:]
+        encoder_output = self.encoder(
+            pixel_values=x,
+            output_hidden_states=True,
+        )
 
         patch_height = resized_size[0] // self.patch_size
         patch_width = resized_size[1] // self.patch_size
 
-        features = patch_tokens.transpose(1, 2).reshape(
-            x.shape[0],
-            self.encoder.config.hidden_size,
-            patch_height,
-            patch_width,
-        )
+        patch_count = patch_height * patch_width
+        spatial_features = []
 
-        return self.decoder(features)
+        for layer_number, projection in zip(
+            self.feature_layers,
+            self.layer_projections,
+        ):
+            # Hidden-state index 0 is the patch embedding output, so index N is
+            # the output of transformer block N. The spatial tokens are always
+            # at the end, after optional CLS/register tokens.
+            layer_tokens = self.encoder.layernorm(
+                encoder_output.hidden_states[layer_number]
+            )
+            patch_tokens = layer_tokens[:, -patch_count:]
+            features = patch_tokens.transpose(1, 2).reshape(
+                x.shape[0],
+                self.encoder.config.hidden_size,
+                patch_height,
+                patch_width,
+            )
+            spatial_features.append(projection(features))
+
+        return self.decoder(torch.cat(spatial_features, dim=1))
 
 
 @torch.inference_mode()
